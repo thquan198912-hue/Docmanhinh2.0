@@ -24,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Nút nổi kéo thả được. Chạm vào nút để hiện biểu tượng đồng hồ hẹn giờ + nút Run / Stop bên cạnh.
@@ -49,6 +50,7 @@ class FloatingButton(
         const val SCHED_W = 250 // dp, bảng hẹn giờ
         const val SCHED_H = 290 // dp, ước lượng chiều cao bảng hẹn giờ
         const val PANEL_H = 380 // dp, ước lượng chiều cao tối đa của bảng
+        const val PANEL_FIXED = 180 // dp, phần cố định của bảng: tiêu đề + 2 hàng nút + lề
         const val HOLD_MS = 500L // thời gian giữ nút SW để mở bảng
     }
 
@@ -58,7 +60,12 @@ class FloatingButton(
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
 
-    private val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val root = object : LinearLayout(c) {
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+            super.onConfigurationChanged(newConfig)
+            post { onRotated() }
+        }
+    }.apply { orientation = LinearLayout.VERTICAL }
     private val bubble = TextView(c)
     private val runBtn = TextView(c)
     private val clockBtn = ClockIcon(c)
@@ -148,6 +155,28 @@ class FloatingButton(
         return dm.widthPixels to dm.heightPixels
     }
 
+    /** Chiều cao tối đa của danh sách luật: vừa khít màn hình hiện tại (xoay ngang thì thấp hơn) để nút dưới luôn thấy. */
+    private fun listCap(): Int {
+        val (_, h) = screen()
+        val room = h - dp(BUBBLE + 6 + PANEL_FIXED + 8)
+        return room.coerceIn(dp(80), dp(220))
+    }
+
+    /** ScrollView không cao quá [maxPx]; thấp hơn thì ôm theo nội dung. */
+    private class MaxHScroll(ctx: Context, private val maxPx: Int) : ScrollView(ctx) {
+        override fun onMeasure(w: Int, h: Int) {
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxPx, View.MeasureSpec.AT_MOST))
+        }
+    }
+
+    /** Xoay màn hình: dựng lại bảng theo chiều cao mới rồi kéo cửa sổ nổi vào trong màn hình. */
+    private fun onRotated() {
+        if (!added) return
+        if (expanded) buildPanel()
+        clamp()
+        update()
+    }
+
     private fun clamp() {
         val (w, h) = screen()
         val bw = when {
@@ -156,7 +185,7 @@ class FloatingButton(
             else -> dp(ROW_W)
         }
         val bh = when {
-            expanded -> dp(BUBBLE + 6 + PANEL_H)
+            expanded -> min(h, dp(BUBBLE + 6 + PANEL_FIXED) + listCap())
             schedOpen -> dp(BUBBLE + 6 + SCHED_H)
             else -> dp(BUBBLE)
         }
@@ -335,10 +364,10 @@ class FloatingButton(
             )
         }
         panel.addView(
-            ScrollView(c).apply { addView(list) },
+            MaxHScroll(c, listCap()).apply { addView(list) },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                if (profiles.size > 5) dp(220) else LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
@@ -399,10 +428,10 @@ class FloatingButton(
             list.addView(line)
         }
         panel.addView(
-            ScrollView(c).apply { addView(list) },
+            MaxHScroll(c, listCap()).apply { addView(list) },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                if (rules.size > 5) dp(220) else LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
 
